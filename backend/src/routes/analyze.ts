@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
+import { analyzeDocuments } from "../ai/analyzeDocuments.js";
+import type { LlmClient } from "../ai/llmClient.js";
 import type { Store } from "../db.js";
 import { HttpError } from "../errors.js";
-import type { LlmProvider } from "../llm/index.js";
 import { chunkText } from "../pipeline/chunk.js";
 
 // Bounds the cost of one request (roughly 200k tokens). Longer input is rejected, never truncated.
@@ -18,7 +19,7 @@ const analyzeBody = z.strictObject({
   instruction: z.string().trim().min(1).max(4000),
 });
 
-export function analyzeRouter(store: Store, llm: LlmProvider): Router {
+export function analyzeRouter(store: Store, llm: LlmClient): Router {
   const router = Router();
 
   router.post("/", async (req, res) => {
@@ -45,10 +46,11 @@ export function analyzeRouter(store: Store, llm: LlmProvider): Router {
       );
     }
 
-    const output = await llm.analyze({
+    const output = await analyzeDocuments(
+      llm,
       instruction,
-      documents: documents.map(({ id, name, text }) => ({ id, name, chunks: chunkText(id, text) })),
-    });
+      documents.map(({ id, name, text }) => ({ id, name, chunks: chunkText(id, text) })),
+    );
     const result = { documentIds, provider: llm.name, ...output };
     const id = randomUUID();
     const created_at = new Date().toISOString();

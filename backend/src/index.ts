@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
+import { createLlmClient } from "./ai/index.js";
 import { createApp } from "./app.js";
 import { BACKEND_ROOT, loadConfig } from "./config.js";
 import { openStore } from "./db.js";
-import { createLlmProvider } from "./llm/index.js";
 
 dotenv.config({ path: path.join(BACKEND_ROOT, ".env"), quiet: true });
 const config = loadConfig(process.env);
@@ -17,7 +17,7 @@ fs.mkdirSync(uploadDir, { recursive: true });
 const app = createApp({
   store: openStore(path.join(dataDir, "app.db")),
   uploadDir,
-  llm: createLlmProvider(config),
+  llm: createLlmClient(config),
 });
 
 app.listen(config.PORT, (err) => {

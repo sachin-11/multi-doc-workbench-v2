@@ -1,14 +1,14 @@
 import express from "express";
+import type { LlmClient } from "./ai/llmClient.js";
 import type { Store } from "./db.js";
 import { errorHandler, notFound } from "./errors.js";
-import type { LlmProvider } from "./llm/index.js";
 import { analyzeRouter } from "./routes/analyze.js";
 import { documentsRouter } from "./routes/documents.js";
 
 export interface AppDeps {
   store: Store;
   uploadDir: string;
-  llm: LlmProvider;
+  llm: LlmClient;
 }
 
 export function createApp({ store, uploadDir, llm }: AppDeps) {

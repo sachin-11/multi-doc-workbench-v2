@@ -44,6 +44,7 @@ export function openStore(filename: string) {
     `INSERT INTO analyses (id, instruction, result_json, created_at)
      VALUES (@id, @instruction, @result_json, @created_at)`,
   );
+  const getAnalysis = db.prepare<[string], AnalysisRow>("SELECT * FROM analyses WHERE id = ?");
 
   return {
     /** Inserts all rows or none. */
@@ -53,6 +54,7 @@ export function openStore(filename: string) {
     listDocuments: () => listDocuments.all(),
     getDocument: (id: string) => getDocument.get(id),
     insertAnalysis: (row: AnalysisRow) => void insertAnalysis.run(row),
+    getAnalysis: (id: string) => getAnalysis.get(id),
     close: () => void db.close(),
   };
 }

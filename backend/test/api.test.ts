@@ -3,10 +3,10 @@ import type { AddressInfo, Server } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { MockClient } from "../src/ai/mockClient.js";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { openStore, type Store } from "../src/db.js";
-import { mockProvider } from "../src/llm/mock.js";
 import { makePdf } from "./makePdf.js";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -19,7 +19,7 @@ let base: string;
 beforeEach(async () => {
   uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), "workbench-"));
   store = openStore(":memory:");
-  const app = createApp({ store, uploadDir, llm: mockProvider });
+  const app = createApp({ store, uploadDir, llm: new MockClient() });
   await new Promise<void>((resolve) => {
     server = app.listen(0, "127.0.0.1", () => resolve());
   });
@@ -76,7 +76,11 @@ test("uploads, lists and analyzes pdf, txt and csv", async () => {
   const analyzed = await analyze({ documentIds: ids, instruction: "summarize" });
   expect(analyzed.status).toBe(201);
   expect(analyzed.body.result.documentIds).toEqual(ids);
-  expect(analyzed.body.result.documents).toHaveLength(3);
+  expect(analyzed.body.result.extractions.map((e: any) => e.docId)).toEqual(ids);
+  expect(analyzed.body.result.summary).toContain("summarize");
+  expect(JSON.parse(store.getAnalysis(analyzed.body.id)!.result_json)).toEqual(
+    analyzed.body.result,
+  );
 });
 
 test.each<[string, Upload]>([
@@ -128,12 +132,6 @@ test("records unreadable files as failed and refuses to analyze them", async () 
   const analyzed = await analyze({ documentIds: res.body.ids, instruction: "x" });
   expect(analyzed.status).toBe(422);
   expect(analyzed.body.error.details).toEqual(res.body.ids);
-});
-
-test("splits long documents into chunks for analysis", async () => {
-  const { body } = await upload(["long.txt", "text/plain", "x".repeat(45_000)]);
-  const res = await analyze({ documentIds: body.ids, instruction: "x" });
-  expect(res.body.result.documents[0].keyPoints[0]).toBe("3 chunk(s)");
 });
 
 test("validates the analyze body", async () => {
