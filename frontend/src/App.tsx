@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ApiError,
   analyze,
+  deleteDocument,
   listDocuments,
   uploadDocuments,
   type Analysis,
@@ -29,6 +31,8 @@ export function App() {
   const [analyzing, setAnalyzing] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  // Kept apart from `documents`, so that results still show the names of deleted documents.
+  const [analyzed, setAnalyzed] = useState<DocumentSummary[]>([]);
   const [documentError, setDocumentError] = useState("");
   const [analysisError, setAnalysisError] = useState("");
   const output = useRef<HTMLDivElement>(null);
@@ -63,6 +67,21 @@ export function App() {
     });
   }
 
+  async function handleDelete(id: string) {
+    setDocumentError("");
+    try {
+      await deleteDocument(id);
+    } catch (err) {
+      // Already gone, for example deleted in another tab: just drop it from the list.
+      if (!(err instanceof ApiError && err.code === "document_not_found")) {
+        setDocumentError((err as Error).message);
+        return;
+      }
+    }
+    setDocuments((current) => current.filter((doc) => doc.id !== id));
+    setSelected((current) => new Set([...current].filter((other) => other !== id)));
+  }
+
   async function handleAnalyze() {
     setAnalyzing(true);
     setProgress(null);
@@ -72,8 +91,10 @@ export function App() {
     output.current?.scrollIntoView({ block: "nearest" });
     try {
       // List order, so the table's columns match the documents panel.
-      const ids = documents.filter((doc) => selected.has(doc.id)).map((doc) => doc.id);
+      const chosen = documents.filter((doc) => selected.has(doc.id));
+      const ids = chosen.map((doc) => doc.id);
       setAnalysis(await analyze(ids, instruction.trim(), setProgress));
+      setAnalyzed(chosen);
     } catch (err) {
       setAnalysisError((err as Error).message);
     } finally {
@@ -103,6 +124,7 @@ export function App() {
           error={documentError}
           onFiles={handleFiles}
           onToggle={toggle}
+          onDelete={handleDelete}
         />
 
         <section className="panel" aria-labelledby="instruction-heading">
@@ -144,7 +166,7 @@ export function App() {
             </button>
           </section>
         )}
-        {analysis && <Results key={analysis.id} analysis={analysis} documents={documents} />}
+        {analysis && <Results key={analysis.id} analysis={analysis} documents={analyzed} />}
         {!analyzing && !analysisError && !analysis && (
           <section className="panel empty">
             <h2>No results yet</h2>

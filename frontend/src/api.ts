@@ -61,6 +61,10 @@ export async function uploadDocuments(files: File[]): Promise<DocumentSummary[]>
   return (await request<{ documents: DocumentSummary[] }>("/api/documents", init)).documents;
 }
 
+export async function deleteDocument(id: string): Promise<void> {
+  await request(`/api/documents/${id}`, { method: "DELETE" });
+}
+
 export type Progress =
   | { step: "extract"; done: number; total: number }
   | { step: "verify" | "compare" | "review" };

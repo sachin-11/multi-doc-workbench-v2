@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DocumentSummary } from "./api";
 import type { RejectedFile } from "./files";
 
@@ -10,11 +10,13 @@ interface Props {
   error: string;
   onFiles: (files: File[]) => void;
   onToggle: (id: string) => void;
+  onDelete: (id: string) => void;
 }
 
 export function DocumentPanel(props: Props) {
-  const { documents, selected, rejected, uploading, error, onFiles, onToggle } = props;
+  const { documents, selected, rejected, uploading, error, onFiles, onToggle, onDelete } = props;
   const [dragging, setDragging] = useState(false);
+  const [deleting, setDeleting] = useState<DocumentSummary | null>(null);
   const busy = uploading.length > 0;
 
   return (
@@ -84,10 +86,63 @@ export function DocumentPanel(props: Props) {
             <span className={`status ${doc.status}`}>
               {doc.status === "ready" ? "Ready" : "Failed"}
             </span>
+            <button
+              type="button"
+              className="link"
+              aria-label={`Delete ${doc.original_name}`}
+              onClick={() => setDeleting(doc)}
+            >
+              Delete
+            </button>
             {doc.error && <span className="reason">{doc.error}</span>}
           </li>
         ))}
       </ul>
+      {deleting && (
+        <DeleteDialog
+          document={deleting}
+          onConfirm={() => onDelete(deleting.id)}
+          onClose={() => setDeleting(null)}
+        />
+      )}
     </section>
+  );
+}
+
+interface DeleteDialogProps {
+  document: DocumentSummary;
+  onConfirm: () => void;
+  onClose: () => void;
+}
+
+function DeleteDialog({ document, onConfirm, onClose }: DeleteDialogProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  return (
+    <dialog ref={dialog} aria-labelledby="delete-heading" onClose={onClose}>
+      <h2 id="delete-heading">Delete {document.original_name}?</h2>
+      <p>
+        Uploaded {new Date(document.created_at).toLocaleString()}. The file and its text are
+        removed for good. Results that already used it are kept.
+      </p>
+      <div className="dialog-actions">
+        <button type="button" autoFocus onClick={() => dialog.current?.close()}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="danger"
+          onClick={() => {
+            onConfirm();
+            dialog.current?.close();
+          }}
+        >
+          Delete
+        </button>
+      </div>
+    </dialog>
   );
 }

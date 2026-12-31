@@ -33,10 +33,23 @@ export function documentsRouter(store: Store, uploadDir: string): Router {
     res.json({ documents: store.listDocuments() });
   });
 
-  router.get("/:id", (req, res) => {
-    const document = store.getDocument(req.params.id);
+  const findDocument = (id: string): DocumentRow => {
+    const document = store.getDocument(id);
     if (!document) throw new HttpError(404, "document_not_found", "Document does not exist");
-    res.json({ document });
+    return document;
+  };
+
+  router.get("/:id", (req, res) => {
+    res.json({ document: findDocument(req.params.id) });
+  });
+
+  router.delete("/:id", async (req, res) => {
+    // The path comes from the stored row, never from the request.
+    const { id, type } = findDocument(req.params.id);
+    // File first: if this fails, the document stays listed and can be deleted again.
+    await fs.rm(path.join(uploadDir, `${id}.${type}`), { force: true });
+    store.deleteDocument(id);
+    res.json({ id });
   });
 
   return router;

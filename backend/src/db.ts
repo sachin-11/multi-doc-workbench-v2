@@ -40,6 +40,7 @@ export function openStore(filename: string) {
      FROM documents ORDER BY created_at DESC, rowid DESC`,
   );
   const getDocument = db.prepare<[string], DocumentRow>("SELECT * FROM documents WHERE id = ?");
+  const deleteDocument = db.prepare<[string]>("DELETE FROM documents WHERE id = ?");
   const insertAnalysis = db.prepare<[AnalysisRow]>(
     `INSERT INTO analyses (id, instruction, result_json, created_at)
      VALUES (@id, @instruction, @result_json, @created_at)`,
@@ -53,6 +54,7 @@ export function openStore(filename: string) {
     }),
     listDocuments: () => listDocuments.all(),
     getDocument: (id: string) => getDocument.get(id),
+    deleteDocument: (id: string) => void deleteDocument.run(id),
     insertAnalysis: (row: AnalysisRow) => void insertAnalysis.run(row),
     getAnalysis: (id: string) => getAnalysis.get(id),
     close: () => void db.close(),

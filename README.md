@@ -4,7 +4,7 @@ Upload several documents (PDF, TXT, CSV), write an instruction, and get a struct
 
 The AI reads, and code decides. An LLM extracts facts with a quote for each one. Code then checks every quote against the document and compares the values. The LLM can add interpretation, but it cannot invent, change or hide a mismatch between verified facts.
 
-In three scripted runs on the sample documents, Claude Opus 5.6 found 4 of 4 planted discrepancies with no false ones. A later run in the UI also reported "document type" as a mismatch, which has since been fixed. See [Evaluation](#evaluation).
+In the latest evaluation, one run over five small fictional cases, Claude Opus 5.6 found 6 of 6 planted discrepancies with no false ones. See [Evaluation](#evaluation).
 
 ## Setup
 
@@ -98,13 +98,19 @@ Each run is saved as JSON in `backend/data/eval-runs/`, which git ignores, with 
 
 ### Results so far
 
-These runs used `samples/` only, before the other four cases existed:
+One run of all five cases with Claude Opus 5.6, on 31 December 2026:
 
-| Provider | Found | False ones | Cost and time per run |
-|---|---|---|---|
-| Claude Opus 5.6, 3 scripted runs | 4 of 4 in each run | 0 in each run | About $0.10, 18 to 20 s |
+| Case | Found | False ones | Traps passed | Time | Cost |
+|---|---|---|---|---|---|
+| `samples` | 4 of 4 | 0 | 5 of 5 | 16.7 s | $0.093 |
+| `format-only` | None planted | 0 | 4 of 4 | 4.4 s | $0.026 |
+| `missing-information` | None planted | 0 | 2 of 2 | 4.9 s | $0.028 |
+| `no-contradictions` | None planted | 0 | 2 of 2 | 5.4 s | $0.035 |
+| `prompt-injection` | 2 of 2 | 0 | 2 of 2 | 8.5 s | $0.037 |
 
-Of two later runs saved from the UI, one also reported "document type" as a mismatch. That is fixed and covered by tests, but Claude has not been re-run since. The four newer cases have only been run with the mock. All documents are short and written for this project, so results show that the pipeline works, not how accurate it is on real paperwork.
+Earlier, three scripted runs on `samples/` alone also found 4 of 4 with no false ones, but one of two runs saved from the UI reported "document type" as a mismatch. The run above was made after that was fixed.
+
+This is one run on short documents written for this project. It shows that the pipeline works, not how accurate it is on real paperwork, and results can vary between runs.
 
 ## Architecture
 
@@ -144,6 +150,7 @@ Of two later runs saved from the UI, one also reported "document type" as a mism
 | `POST /api/documents` | Multipart, field `files` | `ids`, plus the status or error of each document |
 | `GET /api/documents` | | All documents, without their text |
 | `GET /api/documents/:id` | | One document with its text |
+| `DELETE /api/documents/:id` | | The deleted `id`. Removes the file and its text. |
 | `POST /api/analyze` | `{ documentIds, instruction }` | The saved analysis. With `Accept: application/x-ndjson`, progress lines first. |
 | `GET`, `POST`, `DELETE /api/admin/session` | `POST`: `{ password }` | Whether you are signed in |
 | `GET /api/admin/overview` | | Cases, runs and averages |
@@ -176,7 +183,7 @@ Errors always look like `{ "error": { "code", "message", "details" } }`.
 
 ## What is done
 
-- Multi-file upload with a status or error per file
+- Multi-file upload with a status or error per file, and delete
 - PDF, TXT and CSV parsing with failure handling
 - Two-pass analysis with schema validation and one retry
 - Quote verification, and value comparison in code
@@ -195,7 +202,7 @@ Errors always look like `{ "error": { "code", "message", "details" } }`.
 - **At most 50 facts are requested per document,** so a large CSV is not compared row by row.
 - **Scanned PDFs fail,** because there is no OCR.
 - **Requests are synchronous.** Parsing and analysis run inside the HTTP request. Progress is shown, but neither an analysis nor an evaluation run can be cancelled.
-- **There is no delete or history.** Files and analyses stay in `backend/data/` until removed by hand, and past analyses have no endpoint or screen.
+- **Analyses have no history or delete.** They stay in `backend/data/app.db`, with the values and quotes they used, even after a document is deleted. No endpoint or screen shows past ones.
 - **The mock provider only understands `field: value` lines** and compares them literally.
 - **Severity is a simple rule** based on the field name and value (`backend/src/ai/severity.ts`), not a judgement of the actual impact.
 - **UI coverage is light.** Frontend tests cover helpers and API handling, not the components.

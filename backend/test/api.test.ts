@@ -75,6 +75,28 @@ test("uploads, lists and analyzes pdf, txt and csv", async () => {
   );
 });
 
+test("deletes a document and its file, and nothing else", async () => {
+  const { ids } = (await upload(["a.txt", "text/plain", "one"], ["a.txt", "text/plain", "two"])).body;
+  const analyzed = await analyze({ documentIds: ids, instruction: "summarize" });
+
+  const deleted = await call(`/api/documents/${ids[0]}`, { method: "DELETE" });
+  expect(deleted).toEqual({ status: 200, body: { id: ids[0] } });
+  expect(fs.readdirSync(uploadDir)).toEqual([`${ids[1]}.txt`]);
+  expect(store.listDocuments().map((doc) => doc.id)).toEqual([ids[1]]);
+  expect(store.getAnalysis(analyzed.body.id)).toBeDefined();
+
+  const again = await call(`/api/documents/${ids[0]}`, { method: "DELETE" });
+  expect(again.status).toBe(404);
+  expect((await analyze({ documentIds: ids, instruction: "x" })).status).toBe(404);
+});
+
+test("deletes a document whose file is already gone", async () => {
+  const { ids } = (await upload(["a.txt", "text/plain", "one"])).body;
+  fs.rmSync(`${uploadDir}/${ids[0]}.txt`);
+  expect((await call(`/api/documents/${ids[0]}`, { method: "DELETE" })).status).toBe(200);
+  expect(store.listDocuments()).toEqual([]);
+});
+
 test.each<[string, Upload]>([
   [".exe file", ["setup.exe", "application/x-msdownload", "MZ"]],
   [".exe file posing as text", ["setup.exe", "text/plain", "MZ"]],
