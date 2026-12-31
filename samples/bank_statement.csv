@@ -1,0 +1,5 @@
+Name,Address,Date,Description,Debit,Credit,Balance
+Rahul Mehtaa,"27 MG Road, Bhopal, Madhya Pradesh 462001",2026-09-01,Opening balance,,,240000
+Rahul Mehtaa,"27 MG Road, Bhopal, Madhya Pradesh 462001",2026-09-07,Customer payment,,185000,425000
+Rahul Mehtaa,"27 MG Road, Bhopal, Madhya Pradesh 462001",2026-09-15,Supplier payment,120000,,305000
+Rahul Mehtaa,"27 MG Road, Bhopal, Madhya Pradesh 462001",2026-09-28,Customer payment,,95000,400000

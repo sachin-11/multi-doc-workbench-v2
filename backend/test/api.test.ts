@@ -84,10 +84,11 @@ test("uploads, lists and analyzes pdf, txt and csv", async () => {
 });
 
 test.each<[string, Upload]>([
-  ["extension", ["evil.exe", "text/plain", "x"]],
+  [".exe file", ["setup.exe", "application/x-msdownload", "MZ"]],
+  [".exe file posing as text", ["setup.exe", "text/plain", "MZ"]],
   ["mime type", ["page.txt", "text/html", "x"]],
   ["mismatched pair", ["a.pdf", "text/plain", "x"]],
-])("rejects a bad %s and stores nothing", async (_label, bad) => {
+])("upload rejects: %s, and stores nothing", async (_label, bad) => {
   const res = await upload(["ok.txt", "text/plain", "fine"], bad);
   expect(res.status).toBe(415);
   expect(res.body.error.code).toBe("unsupported_file_type");
@@ -95,7 +96,7 @@ test.each<[string, Upload]>([
   expect(store.listDocuments()).toEqual([]);
 });
 
-test("enforces the size limit at exactly 5 MB", async () => {
+test("upload rejects a file over 5 MB but accepts exactly 5 MB", async () => {
   const limit = 5 * 1024 * 1024;
   expect((await upload(["ok.txt", "text/plain", "x".repeat(limit)])).status).toBe(201);
   const res = await upload(["big.txt", "text/plain", "x".repeat(limit + 1)]);

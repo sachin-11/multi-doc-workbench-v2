@@ -1,7 +1,9 @@
 import { beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { analyzeDocuments } from "../src/ai/analyzeDocuments.js";
 import { InvalidOutputError, type LlmClient } from "../src/ai/llmClient.js";
 import { MockClient } from "../src/ai/mockClient.js";
+import { comparisonSchema } from "../src/ai/schemas.js";
 import { HttpError } from "../src/errors.js";
 import { chunkText } from "../src/pipeline/chunk.js";
 
@@ -61,6 +63,21 @@ test.each<[string, () => Promise<string>, RegExp]>([
   expect(extract).toHaveBeenCalledTimes(2);
   expect(extract.mock.calls[0]![1]).toBeUndefined();
   expect(extract.mock.calls[1]![1]).toMatch(message);
+});
+
+test("the comparison schema rejects a source docId that was not uploaded", () => {
+  const schema = comparisonSchema(z.enum(["a", "b"]));
+  const withSources = (sources: string[]) => ({
+    summary: "s",
+    comparisonTable: [],
+    discrepancies: [{ field: "name", description: "differs", sources, kind: "fact" }],
+    missingInformation: [],
+  });
+  expect(schema.safeParse(withSources(["a", "b"])).success).toBe(true);
+  const rejected = schema.safeParse(withSources(["a", "not-uploaded"]));
+  expect(rejected.error?.issues.map((issue) => issue.path)).toEqual([
+    ["discrepancies", 0, "sources", 1],
+  ]);
 });
 
 test("gives a clear error after the second invalid comparison", async () => {

@@ -1,0 +1,10 @@
+BUSINESS LOAN APPLICATION FORM
+Fictional sample data
+
+Name: Rahul Mehta
+Business Name: Mehta Traders
+Address: 14 Nehru Road, Indore, Madhya Pradesh 452001
+Annual Revenue: Rs 50 lakh
+Loan Amount Requested: Rs 10 lakh
+Licence Number: MP-TRD-2021-4587
+Application Date: 05 October 2026
