@@ -21,7 +21,8 @@ const analysis: Analysis = {
     summary: "They differ.",
     comparisonTable: [{ field: "price", values: [{ docId: "b", value: "5 | 6\nUSD" }] }],
     discrepancies: [
-      { field: "price", description: "Differs", sources: ["a", "b"], kind: "interpretation", evidence: [] },
+      { field: "price", description: "Differs", sources: ["a", "b"], kind: "interpretation", severity: "low", evidence: [] },
+      { field: "total", description: "1 / 2", sources: ["a", "b"], kind: "fact", severity: "high", evidence: [] },
     ],
     missingInformation: [{ field: "price", docId: "a" }],
     extractions: [
@@ -40,7 +41,10 @@ const analysis: Analysis = {
 test("renders the result as Markdown with one column per document", () => {
   const md = toMarkdown(analysis, documentNames(["a", "b"], [doc("a", "one.txt"), doc("b", "two.txt")]));
   expect(md).toContain("| Field | one.txt | two.txt |\n| --- | --- | --- |\n| price | — | 5 \\| 6 USD |");
-  expect(md).toContain("- **price** (AI interpretation): Differs _Sources: one.txt, two.txt_");
+  expect(md).toContain(
+    "- **total** (Extracted fact, high): 1 / 2 _Sources: one.txt, two.txt_\n" +
+      "- **price** (AI interpretation, low): Differs _Sources: one.txt, two.txt_",
+  );
   expect(md).toContain("- **price**: not in one.txt");
   expect(md).toContain("## Unverified (not used in the comparison)\n\n- **tax**: 9 (two.txt)");
   expect(md).toContain("_1,234 input + 56 output tokens, 2.3 s, about $0.006_");

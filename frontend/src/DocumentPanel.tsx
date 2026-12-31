@@ -18,7 +18,7 @@ export function DocumentPanel(props: Props) {
   const busy = uploading.length > 0;
 
   return (
-    <section aria-labelledby="documents-heading">
+    <section className="panel" aria-labelledby="documents-heading">
       <h2 id="documents-heading">Documents</h2>
       <label
         className={`dropzone${dragging ? " dragging" : ""}`}
@@ -48,11 +48,14 @@ export function DocumentPanel(props: Props) {
       </label>
 
       {error && (
-        <p className="notice error" role="alert">
+        <p className="error-text" role="alert">
           {error}
         </p>
       )}
 
+      {documents.length + uploading.length + rejected.length === 0 && !error && (
+        <p className="hint">No documents yet.</p>
+      )}
       <ul className="documents" aria-live="polite">
         {uploading.map((name, i) => (
           <li key={`uploading-${i}`}>

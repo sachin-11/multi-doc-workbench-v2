@@ -1,0 +1,11 @@
+TAX INVOICE
+Fictional sample data
+
+Purchase Order Number: PO-7731
+Supplier Name: Kaveri Paper Mills
+Buyer Name: Lotus Stationers
+Item: A4 paper reams
+Quantity: 400
+Total Amount: Rs 96,000
+Delivery Address: 8 Lake Road, Pune 411001
+Invoice Number: KPM-2210

@@ -1,0 +1,16 @@
+{
+  "title": "Missing information",
+  "instruction": "Check that each document states the name, date of birth and licence number. List what is missing from each document.",
+  "documents": ["rental_application.txt", "licence_record.csv"],
+  "discrepancies": [],
+  "traps": [
+    {
+      "description": "The rental application does not state the licence number",
+      "check": { "type": "reported-missing", "field": "licence number", "file": "rental_application.txt" }
+    },
+    {
+      "description": "The licence record does not state the date of birth",
+      "check": { "type": "reported-missing", "field": "date of birth", "file": "licence_record.csv" }
+    }
+  ]
+}

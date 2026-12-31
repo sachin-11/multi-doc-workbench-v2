@@ -10,18 +10,24 @@ import {
 import type { ExtractInput, LlmClient, LlmReply, Usage } from "./llmClient.js";
 import { isDescriptiveField } from "./normalize.js";
 import { extractionSchema, reviewSchema } from "./schemas.js";
+import { severityOf, type Severity } from "./severity.js";
 import { verifyFact } from "./verify.js";
 
 export interface AnalysisResult {
   summary: string;
   comparisonTable: ComparisonRow[];
   /** kind "fact" comes from the comparator in code, "interpretation" from the LLM. */
-  discrepancies: (Mismatch & { kind: "fact" | "interpretation" })[];
+  discrepancies: (Mismatch & { kind: "fact" | "interpretation"; severity: Severity })[];
   missingInformation: { field: string; docId: string; kind: "interpretation" }[];
   /** Every extracted fact, including the unverified ones that were left out of the comparison. */
   extractions: CheckedDocument[];
   metrics: Usage & { durationMs: number };
 }
+
+/** Sent when a step starts, and in "extract" again each time a document is done. */
+export type Progress =
+  | { step: "extract"; done: number; total: number }
+  | { step: "verify" | "compare" | "review" };
 
 /**
  * Pass 1 extracts facts from each document on its own. Code then verifies the quotes and compares
@@ -31,23 +37,36 @@ export async function analyzeDocuments(
   llm: LlmClient,
   instruction: string,
   documents: ExtractInput["document"][],
+  onProgress: (progress: Progress) => void = () => {},
 ): Promise<AnalysisResult> {
   const startedAt = performance.now();
   const usage: Usage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
 
-  const extractions = await Promise.all(
-    documents.map(async (document): Promise<CheckedDocument> => {
-      const { docId, facts } = await withRetry(
+  let done = 0;
+  const reportExtract = () => onProgress({ step: "extract", done, total: documents.length });
+  reportExtract();
+  const extracted = await Promise.all(
+    documents.map(async (document) => {
+      const { facts } = await withRetry(
         `extracting facts from "${document.name}"`,
         extractionSchema(z.literal(document.id)),
         usage,
         (previousError) => llm.extractFacts({ instruction, document }, previousError),
       );
-      const text = document.chunks.map((chunk) => chunk.text).join("");
-      return { docId, name: document.name, facts: facts.map((fact) => verifyFact(fact, text)) };
+      done += 1;
+      reportExtract();
+      return { document, facts };
     }),
   );
 
+  onProgress({ step: "verify" });
+  const extractions = extracted.map(({ document, facts }): CheckedDocument => {
+    const text = document.chunks.map((chunk) => chunk.text).join("");
+    const checked = facts.map((fact) => verifyFact(fact, text));
+    return { docId: document.id, name: document.name, facts: checked };
+  });
+
+  onProgress({ step: "compare" });
   const { table, mismatches } = compareFields(extractions);
 
   // Pass 2 doesn't get descriptive fields, so it can't report a document's type as a difference.
@@ -56,6 +75,7 @@ export async function analyzeDocuments(
       .filter((fact) => fact.verified && !isDescriptiveField(fact.field))
       .map((fact, f) => ({ id: `d${d + 1}f${f + 1}`, docId, fact })),
   );
+  onProgress({ step: "review" });
   const review = await withRetry(
     "reviewing the facts",
     reviewSchema(
@@ -84,7 +104,11 @@ export async function analyzeDocuments(
     summary: review.summary,
     comparisonTable: table,
     discrepancies: [
-      ...mismatches.map((mismatch) => ({ ...mismatch, kind: "fact" as const })),
+      ...mismatches.map((mismatch) => ({
+        ...mismatch,
+        kind: "fact" as const,
+        severity: severityOf("fact", mismatch.field, mismatch.evidence.map((item) => item.value)),
+      })),
       ...review.interpretations.map(({ field, description, sources, factIds }) => ({
         field,
         description,
@@ -93,6 +117,7 @@ export async function analyzeDocuments(
           .filter(({ id }) => factIds.includes(id))
           .map(({ docId, fact }) => toEvidence(docId, fact)),
         kind: "interpretation" as const,
+        severity: severityOf("interpretation", field, []),
       })),
     ],
     missingInformation: review.missingInformation.map((item) => ({

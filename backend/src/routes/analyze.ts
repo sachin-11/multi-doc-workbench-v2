@@ -1,14 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
-import { analyzeDocuments } from "../ai/analyzeDocuments.js";
+import { analyzeDocuments, type Progress } from "../ai/analyzeDocuments.js";
 import type { LlmClient } from "../ai/llmClient.js";
 import type { Store } from "../db.js";
-import { HttpError } from "../errors.js";
+import { describeError, HttpError } from "../errors.js";
 import { chunkText } from "../pipeline/chunk.js";
 
 // Bounds the cost of one request (roughly 200k tokens). Longer input is rejected, never truncated.
 const MAX_TOTAL_CHARS = 600_000;
+
+/** Clients that accept this get live progress. Others get one JSON response. */
+const NDJSON = "application/x-ndjson";
 
 const analyzeBody = z.strictObject({
   documentIds: z
@@ -46,16 +49,34 @@ export function analyzeRouter(store: Store, llm: LlmClient): Router {
       );
     }
 
-    const output = await analyzeDocuments(
-      llm,
-      instruction,
-      documents.map(({ id, name, text }) => ({ id, name, chunks: chunkText(id, text) })),
-    );
-    const result = { documentIds, provider: llm.name, ...output };
-    const id = randomUUID();
-    const created_at = new Date().toISOString();
-    store.insertAnalysis({ id, instruction, result_json: JSON.stringify(result), created_at });
-    res.status(201).json({ id, instruction, result, created_at });
+    const run = async (onProgress?: (progress: Progress) => void) => {
+      const output = await analyzeDocuments(
+        llm,
+        instruction,
+        documents.map(({ id, name, text }) => ({ id, name, chunks: chunkText(id, text) })),
+        onProgress,
+      );
+      const result = { documentIds, provider: llm.name, ...output };
+      const id = randomUUID();
+      const created_at = new Date().toISOString();
+      store.insertAnalysis({ id, instruction, result_json: JSON.stringify(result), created_at });
+      return { id, instruction, result, created_at };
+    };
+
+    if (req.headers.accept !== NDJSON) {
+      res.status(201).json(await run());
+      return;
+    }
+    // One JSON object per line: progress events, then either the analysis or an error.
+    const send = (event: object) => void res.write(`${JSON.stringify(event)}\n`);
+    res.status(200).type(NDJSON);
+    try {
+      const analysis = await run((progress) => send({ type: "progress", ...progress }));
+      send({ type: "result", analysis });
+    } catch (err) {
+      send({ type: "error", ...describeError(err).body }); // the 200 status is already sent
+    }
+    res.end();
   });
 
   return router;

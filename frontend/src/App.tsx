@@ -1,7 +1,15 @@
-import { useEffect, useState } from "react";
-import { analyze, listDocuments, uploadDocuments, type Analysis, type DocumentSummary } from "./api";
+import { useEffect, useRef, useState } from "react";
+import {
+  analyze,
+  listDocuments,
+  uploadDocuments,
+  type Analysis,
+  type DocumentSummary,
+  type Progress,
+} from "./api";
 import { DocumentPanel } from "./DocumentPanel";
 import { checkFiles, type RejectedFile } from "./files";
+import { ProgressSteps } from "./ProgressSteps";
 import { Results } from "./Results";
 
 const EXAMPLES = [
@@ -19,9 +27,11 @@ export function App() {
   const [uploading, setUploading] = useState<string[]>([]);
   const [instruction, setInstruction] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
+  const [progress, setProgress] = useState<Progress | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [documentError, setDocumentError] = useState("");
   const [analysisError, setAnalysisError] = useState("");
+  const output = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     listDocuments().then(setDocuments, (err: Error) => setDocumentError(err.message));
@@ -55,12 +65,15 @@ export function App() {
 
   async function handleAnalyze() {
     setAnalyzing(true);
+    setProgress(null);
     setAnalysis(null);
     setAnalysisError("");
+    // On narrow screens the output is below the form, out of view.
+    output.current?.scrollIntoView({ block: "nearest" });
     try {
       // List order, so the table's columns match the documents panel.
       const ids = documents.filter((doc) => selected.has(doc.id)).map((doc) => doc.id);
-      setAnalysis(await analyze(ids, instruction.trim()));
+      setAnalysis(await analyze(ids, instruction.trim(), setProgress));
     } catch (err) {
       setAnalysisError((err as Error).message);
     } finally {
@@ -76,14 +89,11 @@ export function App() {
         : instruction.trim() === ""
           ? "Write an instruction or pick an example."
           : "";
+  const disabled = blocker !== "" || analyzing || uploading.length > 0;
 
   return (
-    <main>
-      <header>
-        <h1>Multi-Document Workbench</h1>
-        <p>Upload documents, ask a question, and see where they agree, conflict or fall short.</p>
-      </header>
-
+    <main className="workbench">
+      <h1 className="visually-hidden">Compare documents</h1>
       <div className="inputs">
         <DocumentPanel
           documents={documents}
@@ -95,46 +105,56 @@ export function App() {
           onToggle={toggle}
         />
 
-        <section aria-labelledby="instruction-heading">
+        <section className="panel" aria-labelledby="instruction-heading">
           <h2 id="instruction-heading">Instruction</h2>
+          <textarea
+            aria-labelledby="instruction-heading"
+            rows={4}
+            maxLength={4000}
+            placeholder="What do you want to know about these documents?"
+            value={instruction}
+            onChange={(event) => setInstruction(event.target.value)}
+          />
           <div className="examples">
+            <span className="hint">Or start from an example:</span>
             {EXAMPLES.map((example) => (
               <button key={example} type="button" onClick={() => setInstruction(example)}>
                 {example}
               </button>
             ))}
           </div>
-          <textarea
-            aria-labelledby="instruction-heading"
-            rows={5}
-            maxLength={4000}
-            placeholder="What do you want to know about these documents?"
-            value={instruction}
-            onChange={(event) => setInstruction(event.target.value)}
-          />
-          <div className="actions">
-            <button
-              type="button"
-              className="primary"
-              disabled={blocker !== "" || analyzing || uploading.length > 0}
-              onClick={handleAnalyze}
-            >
-              {analyzing ? "Analyzing…" : "Analyze"}
-            </button>
-            <span className="hint">
-              {blocker || `${selected.size} document${selected.size === 1 ? "" : "s"} selected`}
-            </span>
-          </div>
+          <button type="button" className="primary" disabled={disabled} onClick={handleAnalyze}>
+            {analyzing ? "Analyzing…" : "Analyze"}
+          </button>
+          <p className="hint under-button">
+            {blocker || `${selected.size} document${selected.size === 1 ? "" : "s"} selected`}
+          </p>
         </section>
       </div>
 
-      <div aria-live="polite">
-        {analyzing && (
-          <p className="notice">Reading each document, checking quotes, then comparing. This can take a minute.</p>
+      <div className="output" ref={output} aria-live="polite">
+        {analyzing && <ProgressSteps progress={progress} />}
+        {analysisError && (
+          <section className="panel error-panel" role="alert">
+            <h2>The analysis did not finish</h2>
+            <p>{analysisError}</p>
+            <p className="hint">Your documents and instruction are still here.</p>
+            <button type="button" disabled={disabled} onClick={handleAnalyze}>
+              Try again
+            </button>
+          </section>
         )}
-        {analysisError && <p className="notice error">{analysisError}</p>}
+        {analysis && <Results key={analysis.id} analysis={analysis} documents={documents} />}
+        {!analyzing && !analysisError && !analysis && (
+          <section className="panel empty">
+            <h2>No results yet</h2>
+            <p>
+              Upload two or more documents, say what you want to know, and select Analyze. You will
+              see where they disagree, with the exact quote behind each finding.
+            </p>
+          </section>
+        )}
       </div>
-      {analysis && <Results key={analysis.id} analysis={analysis} documents={documents} />}
     </main>
   );
 }

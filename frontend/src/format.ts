@@ -1,6 +1,14 @@
-import type { Analysis, AnalysisResult, DocumentSummary, Evidence } from "./api";
+import type { Analysis, AnalysisResult, Discrepancy, DocumentSummary, Evidence } from "./api";
 
 export const KIND_LABELS = { fact: "Extracted fact", interpretation: "AI interpretation" } as const;
+
+export const SEVERITY_LABELS = { high: "High", medium: "Medium", low: "Low" } as const;
+
+/** Most severe first; equally severe ones keep their order. */
+export function bySeverity(items: Discrepancy[]): Discrepancy[] {
+  const rank = { high: 0, medium: 1, low: 2 };
+  return [...items].sort((a, b) => rank[a.severity] - rank[b.severity]);
+}
 
 /** Facts whose quote or value could not be found in the document. */
 export function unverifiedFacts(result: AnalysisResult): (Evidence & { field: string })[] {
@@ -66,9 +74,9 @@ export function toMarkdown({ instruction, result }: Analysis, names: Map<string,
     table,
     "## Discrepancies",
     list(
-      result.discrepancies.map(
+      bySeverity(result.discrepancies).map(
         (d) =>
-          `- **${inline(d.field)}** (${KIND_LABELS[d.kind]}): ${inline(d.description)} _Sources: ${d.sources.map(name).join(", ")}_`,
+          `- **${inline(d.field)}** (${KIND_LABELS[d.kind]}, ${SEVERITY_LABELS[d.severity].toLowerCase()}): ${inline(d.description)} _Sources: ${d.sources.map(name).join(", ")}_`,
       ),
     ),
     "## Missing information",

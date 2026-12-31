@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { compareFields } from "../src/ai/compareFields.js";
 import { canonicalField, isDescriptiveField, sameValue } from "../src/ai/normalize.js";
+import { severityOf } from "../src/ai/severity.js";
 import { findText, verifyFact } from "../src/ai/verify.js";
 
 test.each([
@@ -138,4 +139,15 @@ test("comparator ignores unverified facts", () => {
   ]);
   expect(mismatches).toEqual([]);
   expect(table).toEqual([{ field: "total", values: [{ docId: "a", value: "100" }] }]);
+});
+
+test.each([
+  ["fact", "name", ["A", "B"], "high"],
+  ["fact", "licence number", ["1", "2"], "high"],
+  ["fact", "deposit", ["Rs 500", "Rs 700"], "high"],
+  ["fact", "address", ["Indore", "Bhopal"], "medium"],
+  ["fact", "start date", ["1 May 2026", "2 May 2026"], "medium"],
+  ["interpretation", "name", [], "low"],
+] as const)("severity: %s %s", (kind, field, values, severity) => {
+  expect(severityOf(kind, field, [...values])).toBe(severity);
 });

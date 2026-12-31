@@ -1,0 +1,6 @@
+VEHICLE RENTAL APPLICATION
+Fictional sample data
+
+Name: Imran Sheikh
+Date of Birth: 14 August 1990
+Phone Number: 00000 12345

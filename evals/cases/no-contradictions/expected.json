@@ -1,0 +1,16 @@
+{
+  "title": "No contradictions",
+  "instruction": "Find contradictions between the documents and explain each one.",
+  "documents": ["purchase_order.csv", "invoice.txt"],
+  "discrepancies": [],
+  "traps": [
+    {
+      "description": "The total amount is compared and agrees",
+      "check": { "type": "same-value", "field": "total amount", "files": ["purchase_order.csv", "invoice.txt"] }
+    },
+    {
+      "description": "A purchase order and an invoice being different document types is not a contradiction",
+      "check": { "type": "not-flagged", "field": "document type" }
+    }
+  ]
+}

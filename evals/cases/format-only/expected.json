@@ -1,0 +1,24 @@
+{
+  "title": "Only format differences",
+  "instruction": "Find contradictions between the documents and explain each one.",
+  "documents": ["offer_letter.txt", "payroll_record.csv"],
+  "discrepancies": [],
+  "traps": [
+    {
+      "description": "Neha Kulkarni and NEHA KULKARNI differ only in case",
+      "check": { "type": "same-value", "field": "name", "files": ["offer_letter.txt", "payroll_record.csv"] }
+    },
+    {
+      "description": "1 April 2025 and 01/04/2025 are the same date",
+      "check": { "type": "same-value", "field": "start date", "files": ["offer_letter.txt", "payroll_record.csv"] }
+    },
+    {
+      "description": "Rs 12 lakh and 12,00,000 are the same amount",
+      "check": { "type": "same-value", "field": "annual salary", "files": ["offer_letter.txt", "payroll_record.csv"] }
+    },
+    {
+      "description": "The addresses differ only in punctuation",
+      "check": { "type": "same-value", "field": "address", "files": ["offer_letter.txt", "payroll_record.csv"] }
+    }
+  ]
+}

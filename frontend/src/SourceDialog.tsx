@@ -16,7 +16,9 @@ export function SourceDialog({ source, onClose }: { source: SourceView; onClose:
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  useEffect(() => dialog.current?.showModal(), []);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
   useEffect(() => {
     getDocumentText(source.docId).then(setText, (err: Error) => setError(err.message));
   }, [source.docId]);
@@ -25,17 +27,17 @@ export function SourceDialog({ source, onClose }: { source: SourceView; onClose:
   }, [text]);
 
   return (
-    <dialog ref={dialog} className="source" aria-labelledby="source-heading" onClose={onClose}>
-      <div className="results-header">
+    <dialog ref={dialog} className="wide" aria-labelledby="source-heading" onClose={onClose}>
+      <div className="panel-header">
         <h2 id="source-heading">{source.name}</h2>
-        <button type="button" onClick={() => dialog.current?.close()}>
+        <button type="button" className="push" onClick={() => dialog.current?.close()}>
           Close
         </button>
       </div>
       {source.evidence.length === 0 && (
         <p className="hint">No specific quote is linked to this finding.</p>
       )}
-      {error && <p className="notice error">{error}</p>}
+      {error && <p className="error-text">{error}</p>}
       {text === null && !error && <p className="hint">Loading…</p>}
       {text !== null && <pre tabIndex={0}>{highlight(text, source.evidence)}</pre>}
     </dialog>

@@ -36,15 +36,21 @@ function toHttpError(err: unknown): HttpError | undefined {
   return undefined;
 }
 
-export const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, next) => {
-  if (res.headersSent) {
-    next(err);
-    return;
-  }
+/** Logs server-side failures, and returns what the client may see. */
+export function describeError(err: unknown) {
   const known = toHttpError(err);
   if (!known || known.status >= 500) console.error(err);
   // Unknown errors stay generic so internals never reach the client.
   const { status, code, message, details } =
     known ?? new HttpError(500, "internal_error", "Internal server error");
-  res.status(status).json({ error: { code, message, details } });
+  return { status, body: { error: { code, message, details } } };
+}
+
+export const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, next) => {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+  const { status, body } = describeError(err);
+  res.status(status).json(body);
 };

@@ -1,10 +1,12 @@
 import { useState } from "react";
-import type { Analysis, DocumentSummary, Evidence } from "./api";
+import type { Analysis, Discrepancy, DocumentSummary, Evidence } from "./api";
 import {
+  bySeverity,
   cellValue,
   documentNames,
   formatMetrics,
   KIND_LABELS,
+  SEVERITY_LABELS,
   toMarkdown,
   unverifiedFacts,
 } from "./format";
@@ -22,6 +24,8 @@ export function Results({ analysis, documents }: Props) {
   const { result } = analysis;
   const names = documentNames(result.documentIds, documents);
   const unverified = unverifiedFacts(result);
+  const facts = bySeverity(result.discrepancies.filter((item) => item.kind === "fact"));
+  const interpretations = result.discrepancies.filter((item) => item.kind === "interpretation");
 
   // Fields that only one document states can't be compared, so they start out hidden.
   const shared = result.comparisonTable.filter((row) => row.values.length > 1);
@@ -54,11 +58,11 @@ export function Results({ analysis, documents }: Props) {
   }
 
   return (
-    <section className="results" aria-labelledby="results-heading">
-      <div className="results-header">
+    <section className="panel results" aria-labelledby="results-heading">
+      <div className="panel-header">
         <h2 id="results-heading">Results</h2>
         {result.provider === "mock" && <span className="badge">Mock data, no AI used</span>}
-        <span className="hint" role="status">
+        <span className="hint push" role="status">
           {copyStatus}
         </span>
         <button type="button" onClick={copy}>
@@ -66,8 +70,49 @@ export function Results({ analysis, documents }: Props) {
         </button>
       </div>
 
-      <h3>Summary</h3>
       <p className="summary">{result.summary}</p>
+
+      <h3>Discrepancies</h3>
+      {result.discrepancies.length === 0 ? (
+        <p className="hint">No discrepancies found in the facts that were compared.</p>
+      ) : (
+        <p className="hint">Select a document name to see the quote behind a finding.</p>
+      )}
+      {facts.length > 0 && (
+        <ul className="findings">
+          {facts.map((item) => (
+            <li key={item.field}>
+              <FindingTitle item={item} />
+              <dl className="values">
+                {item.sources.map((id) => (
+                  <div key={id}>
+                    <dt>{sourceButton(id, item.evidence)}</dt>
+                    <dd>
+                      {item.evidence
+                        .filter((evidence) => evidence.docId === id)
+                        .map((evidence) => evidence.value)
+                        .join(", ")}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      )}
+      {interpretations.length > 0 && (
+        <ul className="findings">
+          {interpretations.map((item, i) => (
+            <li key={i}>
+              <FindingTitle item={item} />
+              <p>{item.description}</p>
+              <p className="sources">
+                Sources: {item.sources.map((id) => sourceButton(id, item.evidence))}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <h3>Comparison</h3>
       {rows.length === 0 ? (
@@ -104,35 +149,13 @@ export function Results({ analysis, documents }: Props) {
         </button>
       )}
 
-      <h3>Discrepancies</h3>
-      <p className="hint">Select a source to see the quote in its document.</p>
-      {result.discrepancies.length === 0 ? (
-        <p>No discrepancies found.</p>
-      ) : (
-        <ul className="findings">
-          {result.discrepancies.map((item, i) => (
-            <li key={i}>
-              <div className="finding-title">
-                <strong>{item.field}</strong>
-                <span className={`badge ${item.kind}`}>{KIND_LABELS[item.kind]}</span>
-              </div>
-              <p>{item.description}</p>
-              <p className="sources">
-                Sources: {item.sources.map((id) => sourceButton(id, item.evidence))}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <h3 className="finding-title">
-        Missing information
-        <span className="badge interpretation">{KIND_LABELS.interpretation}</span>
+      <h3 className="with-badge">
+        Missing information <span className="badge">{KIND_LABELS.interpretation}</span>
       </h3>
       {result.missingInformation.length === 0 ? (
         <p className="hint">Nothing missing.</p>
       ) : (
-        <ul className="findings compact">
+        <ul className="plain-list">
           {result.missingInformation.map((item, i) => (
             <li key={i}>
               <strong>{item.field}</strong> <span>not in {names.get(item.docId)}</span>
@@ -143,8 +166,8 @@ export function Results({ analysis, documents }: Props) {
 
       {unverified.length > 0 && (
         <>
-          <h3 className="finding-title">
-            Unverified <span className="badge unverified">Not used in the comparison</span>
+          <h3 className="with-badge">
+            Unverified <span className="badge">Not used in the comparison</span>
           </h3>
           <p className="hint">
             The AI reported these, but its quote or value could not be found in the document.
@@ -166,5 +189,15 @@ export function Results({ analysis, documents }: Props) {
       <p className="metrics hint">{formatMetrics(result)}</p>
       {source && <SourceDialog source={source} onClose={() => setSource(null)} />}
     </section>
+  );
+}
+
+function FindingTitle({ item }: { item: Discrepancy }) {
+  return (
+    <div className="finding-title">
+      <span className={`severity ${item.severity}`}>{SEVERITY_LABELS[item.severity]}</span>
+      <strong>{item.field}</strong>
+      <span className="badge">{KIND_LABELS[item.kind]}</span>
+    </div>
   );
 }

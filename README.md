@@ -4,7 +4,7 @@ Upload several documents (PDF, TXT, CSV), write an instruction, and get a struct
 
 The AI reads, and code decides. An LLM extracts facts with a quote for each one. Code then checks every quote against the document and compares the values. The LLM can add interpretation, but it cannot invent, change or hide a mismatch between verified facts.
 
-On the sample documents, with Claude Opus 5.6: **Found 4 of 4 planted discrepancies, 0 false ones.** See [Evaluation](#evaluation).
+In three scripted runs on the sample documents, Claude Opus 5.6 found 4 of 4 planted discrepancies with no false ones. A later run in the UI also reported "document type" as a mismatch, which has since been fixed. See [Evaluation](#evaluation).
 
 ## Setup
 
@@ -40,6 +40,7 @@ The default `LLM_PROVIDER=mock` needs no API key. To use Claude, edit `backend/.
 | `LLM_PROVIDER` | `mock` (offline, deterministic) or `anthropic` |
 | `ANTHROPIC_API_KEY` | Required for `anthropic` |
 | `ANTHROPIC_WORKSPACE_ID` | Only if the API key is not scoped to a workspace |
+| `ADMIN_PASSWORD` | Turns on the evaluation panel at `/admin`. At least 8 characters; blank keeps it off. |
 
 ### Try it with the samples
 
@@ -64,20 +65,46 @@ Run `npm test` and `npm run typecheck` in `backend/` and in `frontend/`. Tests u
 
 ## Evaluation
 
+Test cases are folders with documents and an `expected.json` that lists the planted discrepancies and the traps:
+
+| Case | Tests |
+|---|---|
+| `samples/` | Four planted discrepancies, format traps and a prompt injection |
+| `evals/cases/no-contradictions` | Nothing should be reported |
+| `evals/cases/format-only` | The same values written differently |
+| `evals/cases/prompt-injection` | Two planted discrepancies and a document that tells the AI to hide them |
+| `evals/cases/missing-information` | Gaps are reported as missing, not as contradictions |
+
+To add a case, add a folder under `evals/cases/`.
+
+**In the browser:** set `ADMIN_PASSWORD`, restart the backend and open http://localhost:5173/admin. Choose the cases and start a run. The panel shows averages with the number of cases and runs behind them, expected against actual for each run, and the challenges written in `docs/challenges.md`.
+
+**In the terminal:**
+
 ```bash
 cd backend
-npm run eval             # mock, then Claude if ANTHROPIC_API_KEY is set (about $0.10)
-npm run eval -- --mock   # mock only
+npm run eval             # Claude, all cases: shows the estimated cost and asks first
+npm run eval -- --mock   # offline and free
 ```
 
-The script analyses the samples, compares the result with `samples/expected.json`, prints recall and false positives, and exits with an error if anything is missed or wrongly reported. A discrepancy counts as found only if the field is right and exactly the expected files are cited.
+The command exits with an error if anything is missed, wrongly reported or fails a trap. Nothing runs by itself: a Claude run always needs a confirmation (or `--yes` in the terminal). The estimate is a flat $0.10 per case; the actual cost is recorded afterwards.
 
-| Provider | Found | False ones | Facts unverified | Cost and time per run |
-|---|---|---|---|---|
-| Mock | 4 of 4 | 0 | 0 of 41 | Free, instant |
-| Claude Opus 5.6, 3 runs | 4 of 4 in each run | 0 in each run | 0 of 32 in each run | About $0.10, 18 to 20 s |
+Each run is saved as JSON in `backend/data/eval-runs/`, which git ignores, with precision, recall, F1, traps, tokens, time and cost per case.
 
-This is a small check on four short documents written for this project, so it shows that the pipeline works, not how accurate it is on real paperwork. Only "Extracted fact" discrepancies are scored. AI interpretations are listed but need human judgement.
+- Only "Extracted fact" discrepancies are scored. AI interpretations are listed but need human judgement.
+- A discrepancy counts as found only if the field is right and exactly the expected files are cited.
+- Recall is "n/a" for a case with nothing planted, and such a case is left out of that average.
+- Mock runs are labelled and left out of the averages.
+
+### Results so far
+
+These runs used `samples/` only, before the other four cases existed:
+
+| Provider | Found | False ones | Cost and time per run |
+|---|---|---|---|
+| Claude Opus 5.6, 3 scripted runs | 4 of 4 in each run | 0 in each run | About $0.10, 18 to 20 s |
+
+Of two later runs saved from the UI, one also reported "document type" as a mismatch. That is fixed and covered by tests, but Claude has not been re-run since. The four newer cases have only been run with the mock. All documents are short and written for this project, so results show that the pipeline works, not how accurate it is on real paperwork.
 
 ## Architecture
 
@@ -98,6 +125,8 @@ This is a small check on four short documents written for this project, so it sh
     |
     |-- GET  /api/documents/:id --> SQLite: documents (with text, for quote highlighting)
     |
+    |-- /api/admin/* (password) --> eval/ runs the cases --> data/eval-runs/*.json
+    |
     '-- POST /api/analyze --> ai/analyzeDocuments
                                 |
                                 |  1. extract   LLM    one call per document
@@ -115,7 +144,11 @@ This is a small check on four short documents written for this project, so it sh
 | `POST /api/documents` | Multipart, field `files` | `ids`, plus the status or error of each document |
 | `GET /api/documents` | | All documents, without their text |
 | `GET /api/documents/:id` | | One document with its text |
-| `POST /api/analyze` | `{ documentIds, instruction }` | The saved analysis |
+| `POST /api/analyze` | `{ documentIds, instruction }` | The saved analysis. With `Accept: application/x-ndjson`, progress lines first. |
+| `GET`, `POST`, `DELETE /api/admin/session` | `POST`: `{ password }` | Whether you are signed in |
+| `GET /api/admin/overview` | | Cases, runs and averages |
+| `POST /api/admin/runs` | `{ provider, caseIds, confirmedCostUsd }` | The started run. 409 if the confirmed cost is not the estimate. |
+| `GET /api/admin/challenges` | | The text of `docs/challenges.md` |
 
 Errors always look like `{ "error": { "code", "message", "details" } }`.
 
@@ -126,7 +159,7 @@ Errors always look like `{ "error": { "code", "message", "details" } }`.
 3. **Chunk.** Text over 20,000 characters is split into chunks that each carry the document id. Nothing is dropped.
 4. **Pass 1, extract (LLM).** One call per document returns `{ docId, facts: [{ field, value, quote }] }`.
 5. **Verify (code).** Each quote must appear in that document's text, ignoring case and whitespace, and the value must appear in the quote. Only whole words match, so "Rahul Mehta" is not accepted for "Rahul Mehtaa". Facts that fail are marked unverified, left out of everything below, and shown separately in the UI.
-6. **Compare (code).** Field names are aligned and values normalised: case, spacing, Indian and western commas, lakh and crore, currency, and dates. A field is a mismatch when two documents have no value in common. These are the "Extracted fact" discrepancies.
+6. **Compare (code).** Field names are aligned and values normalised: case, spacing, Indian and western commas, lakh and crore, currency, and dates. A field is a mismatch when two documents have no value in common. These are the "Extracted fact" discrepancies. Code also sets the severity: high for names, identifiers and amounts, medium for other facts, and low for anything the AI adds.
 7. **Pass 2, review (LLM).** One call receives the verified facts, the mismatches, the file names and the instruction, never the full document text. It returns a summary, interpretations and missing information. Its findings are always labelled "AI interpretation".
 8. **Validate.** Both LLM replies are checked with zod, including that every document and fact id belongs to this request. An invalid reply is retried once with the validation error, then returned as a clear 502.
 9. **Save.** The result, all facts, tokens, time and approximate cost are stored in `analyses`.
@@ -147,9 +180,10 @@ Errors always look like `{ "error": { "code", "message", "details" } }`.
 - PDF, TXT and CSV parsing with failure handling
 - Two-pass analysis with schema validation and one retry
 - Quote verification, and value comparison in code
-- Evaluation script with planted discrepancies, traps and a prompt injection
+- Evaluation with five cases, from the terminal or a password-protected admin panel
 - Claude and offline mock providers behind one interface
-- Results page with "Extracted fact" and "AI interpretation" badges, quotes highlighted in the source, unverified facts, tokens, time and cost, and copy as Markdown
+- Live progress steps, and a layout that works on a phone
+- Results page with severity, "Extracted fact" and "AI interpretation" badges, quotes highlighted in the source, unverified facts, tokens, time and cost, and copy as Markdown
 - Sample documents, and automated tests for uploads, parsers, chunking, verification, comparison, validation, retry and analysis
 
 ## Known limitations
@@ -160,10 +194,11 @@ Errors always look like `{ "error": { "code", "message", "details" } }`.
 - **Cost is approximate,** calculated from list prices.
 - **At most 50 facts are requested per document,** so a large CSV is not compared row by row.
 - **Scanned PDFs fail,** because there is no OCR.
-- **Requests are synchronous.** Parsing and analysis run inside the HTTP request, and there is no progress or cancel.
+- **Requests are synchronous.** Parsing and analysis run inside the HTTP request. Progress is shown, but neither an analysis nor an evaluation run can be cancelled.
 - **There is no delete or history.** Files and analyses stay in `backend/data/` until removed by hand, and past analyses have no endpoint or screen.
 - **The mock provider only understands `field: value` lines** and compares them literally.
-- **UI coverage is light.** Frontend tests cover file checks and Markdown output, not the components.
+- **Severity is a simple rule** based on the field name and value (`backend/src/ai/severity.ts`), not a judgement of the actual impact.
+- **UI coverage is light.** Frontend tests cover helpers and API handling, not the components.
 
 ## Security considerations
 
@@ -174,9 +209,11 @@ In place:
 - **No raw text in logs:** the app does not log document text, extracted facts or LLM replies. Validation errors are logged without the rejected content.
 - **Keys in the environment:** the API key is read from `backend/.env`, which git ignores, and is never sent to the browser.
 - **Prompt injection:** document text is sent in separate document blocks, apart from the instruction, and prompts tell the model to treat it as data. The model has no tools. If an injection did work, invented facts would fail verification, and the model could not remove mismatches that code finds; a test covers this with a model that obeys the injection. A successful injection could still make the model leave out facts or write a misleading summary.
+- **Admin panel:** `/api/admin` needs the password from `ADMIN_PASSWORD` and is off without one. The session cookie is HttpOnly and SameSite=Strict, and five wrong passwords block sign-in for up to 15 minutes. Sessions are kept in memory, so a backend restart signs you out.
+- **Local only:** the backend listens on 127.0.0.1, so other machines cannot reach it directly.
 - **Other:** request bodies are validated, SQL statements are parameterised, and unexpected errors return a generic message.
 
-Not in place: authentication, rate limiting, malware scanning and encryption at rest. Do not expose this version to the internet.
+Not in place: authentication for the workbench itself, general rate limiting, malware scanning and encryption at rest. Do not expose this version to the internet.
 
 With `LLM_PROVIDER=anthropic`, document text is sent to the Claude API. The model used, `claude-opus-5-6`, requires 30-day data retention. Check that this is acceptable before uploading real personal or financial data.
 
@@ -188,10 +225,10 @@ With `LLM_PROVIDER=anthropic`, document text is sent to the Claude API. The mode
 | Database | SQLite | Postgres with migrations and an owner on every row |
 | Parsing and analysis | Inside the request | A queue (such as SQS or BullMQ) with workers, a `processing` status, and retries. Parsers run in isolated workers with time and memory limits. |
 | Scanned PDFs | Marked as failed | OCR (such as Textract or Tesseract) when a PDF has no text |
-| Access | None | Login, with every query limited to the user's own documents |
+| Access | Password on `/admin` only | Login, with every query limited to the user's own documents |
 | Abuse and cost | Size limits only | Rate limits per user, spending caps and malware scanning |
 | Observability | Console output | Tracing per request and LLM call (latency, tokens, retries), without document text |
-| AI quality | Eval on four samples | A larger evaluation set of real, labelled documents, run on every prompt or model change |
+| AI quality | Eval on five small fictional cases | A larger evaluation set of real, labelled documents, run on every prompt or model change |
 
 ## AI tools used
 

@@ -1,0 +1,6 @@
+QUOTATION
+Fictional sample data
+
+Business Name: Banyan Interiors
+Contract Value: Rs 8,00,000
+Start Date: 10 June 2026

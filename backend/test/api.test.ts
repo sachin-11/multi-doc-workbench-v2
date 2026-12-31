@@ -1,36 +1,24 @@
 import fs from "node:fs";
-import type { AddressInfo, Server } from "node:net";
-import os from "node:os";
-import path from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
-import { MockClient } from "../src/ai/mockClient.js";
-import { createApp } from "../src/app.js";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
-import { openStore, type Store } from "../src/db.js";
+import type { Store } from "../src/db.js";
+import { HttpError } from "../src/errors.js";
 import { makePdf } from "./makePdf.js";
+import { startTestServer } from "./testServer.js";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
+let server: Awaited<ReturnType<typeof startTestServer>>;
 let uploadDir: string;
 let store: Store;
-let server: Server;
 let base: string;
 
 beforeEach(async () => {
-  uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), "workbench-"));
-  store = openStore(":memory:");
-  const app = createApp({ store, uploadDir, llm: new MockClient() });
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", () => resolve());
-  });
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  server = await startTestServer();
+  ({ uploadDir, store, base } = server);
 });
 
-afterEach(async () => {
-  await new Promise((resolve) => server.close(resolve));
-  store.close();
-  fs.rmSync(uploadDir, { recursive: true, force: true });
-});
+afterEach(() => server.stop());
 
 type Upload = [name: string, mime: string, content: string | Uint8Array<ArrayBuffer>];
 
@@ -137,6 +125,37 @@ test("records unreadable files as failed and refuses to analyze them", async () 
   const analyzed = await analyze({ documentIds: res.body.ids, instruction: "x" });
   expect(analyzed.status).toBe(422);
   expect(analyzed.body.error.details).toEqual(res.body.ids);
+});
+
+async function streamAnalysis(documentIds: string[]) {
+  const res = await fetch(`${base}/api/analyze`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/x-ndjson" },
+    body: JSON.stringify({ documentIds, instruction: "x" }),
+  });
+  const events = (await res.text()).trim().split("\n").map((line) => JSON.parse(line));
+  return { status: res.status, events };
+}
+
+test("streams progress, then the saved analysis", async () => {
+  const { body } = await upload(["a.txt", "text/plain", "total: 1"], ["b.txt", "text/plain", "total: 2"]);
+  const { events } = await streamAnalysis(body.ids);
+  expect(events.map((e) => (e.step === "extract" ? `extract ${e.done}/${e.total}` : (e.step ?? e.type)))).toEqual([
+    "extract 0/2", "extract 1/2", "extract 2/2", "verify", "compare", "review", "result",
+  ]);
+  const { analysis } = events.at(-1);
+  expect(analysis.result.discrepancies).toMatchObject([{ field: "total", kind: "fact", severity: "high" }]);
+  expect(store.getAnalysis(analysis.id)).toBeDefined();
+});
+
+test("a stream reports errors, both before and after it has started", async () => {
+  const early = await streamAnalysis([crypto.randomUUID()]);
+  expect(early.status).toBe(404);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(server.llm, "reviewFacts").mockRejectedValue(new HttpError(503, "llm_rate_limited", "later"));
+  const { body } = await upload(["a.txt", "text/plain", "total: 1"]);
+  const { events } = await streamAnalysis(body.ids);
+  expect(events.at(-1)).toMatchObject({ type: "error", error: { code: "llm_rate_limited" } });
 });
 
 test("validates the analyze body", async () => {
