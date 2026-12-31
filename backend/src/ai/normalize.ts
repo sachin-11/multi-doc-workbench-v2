@@ -21,11 +21,25 @@ const CANONICAL = new Map(
 
 export function canonicalField(field: string): string {
   const cleaned = field
+    .replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2") // documentType -> document Type
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .replace(/\blicense\b/g, "licence")
     .trim();
   return CANONICAL.get(cleaned) ?? (cleaned || field.trim());
+}
+
+// Whole names only, so that fields such as "document number", "account type" or "job title" still
+// count as content.
+const DESCRIPTIVE_FIELD =
+  /^(?:(?:document|doc|form|file) (?:type|title|name|kind|category|heading|format)|(?:type|title|name|kind|category|heading|format) of (?:the )?(?:document|doc|form|file)|title|heading)$/;
+
+/**
+ * Whether a field says what a document is (its type or title) rather than what it states.
+ * Documents are expected to differ in these, so a difference is not a contradiction.
+ */
+export function isDescriptiveField(field: string): boolean {
+  return DESCRIPTIVE_FIELD.test(canonicalField(field));
 }
 
 /** Whether two stated values mean the same thing once formatting is ignored. */

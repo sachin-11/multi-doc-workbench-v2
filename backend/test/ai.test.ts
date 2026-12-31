@@ -77,6 +77,22 @@ test("invented facts are marked unverified and never reach the comparison or pas
   expect(JSON.stringify([result.comparisonTable, result.discrepancies])).not.toContain("999");
 });
 
+test("document type never reaches the discrepancies or pass 2, which writes the summary", async () => {
+  const review = vi.spyOn(llm, "reviewFacts");
+  const result = await analyzeDocuments(llm, "x", [
+    doc("a", "Document Type: LOAN APPLICATION\nlicence number: 87"),
+    doc("b", "document_type: TRADE LICENCE\nlicence number: 78"),
+  ]);
+  expect(result.discrepancies.map((d) => d.field)).toEqual(["licence number"]);
+  const input = review.mock.calls[0]![0];
+  expect(input.mismatches.map((m) => m.field)).toEqual(["licence number"]);
+  expect(input.documents.map((d) => d.facts.map((f) => f.field))).toEqual([
+    ["licence number"],
+    ["licence number"],
+  ]);
+  expect(result.extractions[0]!.facts).toHaveLength(2); // the fact itself is kept
+});
+
 test("LLM findings are always interpretations, with evidence from the cited facts", async () => {
   vi.spyOn(llm, "reviewFacts").mockResolvedValue(
     reply({

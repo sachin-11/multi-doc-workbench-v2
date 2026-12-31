@@ -8,6 +8,7 @@ import {
   type Mismatch,
 } from "./compareFields.js";
 import type { ExtractInput, LlmClient, LlmReply, Usage } from "./llmClient.js";
+import { isDescriptiveField } from "./normalize.js";
 import { extractionSchema, reviewSchema } from "./schemas.js";
 import { verifyFact } from "./verify.js";
 
@@ -49,16 +50,17 @@ export async function analyzeDocuments(
 
   const { table, mismatches } = compareFields(extractions);
 
-  const verified = extractions.flatMap(({ docId, facts }, d) =>
+  // Pass 2 doesn't get descriptive fields, so it can't report a document's type as a difference.
+  const reviewable = extractions.flatMap(({ docId, facts }, d) =>
     facts
-      .filter((fact) => fact.verified)
+      .filter((fact) => fact.verified && !isDescriptiveField(fact.field))
       .map((fact, f) => ({ id: `d${d + 1}f${f + 1}`, docId, fact })),
   );
   const review = await withRetry(
     "reviewing the facts",
     reviewSchema(
       z.enum(documents.map(({ id }) => id)),
-      z.enum(verified.map(({ id }) => id)),
+      z.enum(reviewable.map(({ id }) => id)),
     ),
     usage,
     (previousError) =>
@@ -68,7 +70,7 @@ export async function analyzeDocuments(
           documents: extractions.map(({ docId, name }) => ({
             docId,
             name,
-            facts: verified
+            facts: reviewable
               .filter((v) => v.docId === docId)
               .map(({ id, fact: { field, value, quote } }) => ({ id, field, value, quote })),
           })),
@@ -87,7 +89,7 @@ export async function analyzeDocuments(
         field,
         description,
         sources,
-        evidence: verified
+        evidence: reviewable
           .filter(({ id }) => factIds.includes(id))
           .map(({ docId, fact }) => toEvidence(docId, fact)),
         kind: "interpretation" as const,

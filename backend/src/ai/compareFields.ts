@@ -1,4 +1,4 @@
-import { canonicalField, sameValue } from "./normalize.js";
+import { canonicalField, isDescriptiveField, sameValue } from "./normalize.js";
 import type { CheckedFact } from "./verify.js";
 
 export interface CheckedDocument {
@@ -53,7 +53,7 @@ export function compareFields(documents: CheckedDocument[]): {
       values: [...byDoc].map(([docId, facts]) => ({ docId, value: joined(facts) })),
     })),
     mismatches: entries
-      .filter(([, byDoc]) => hasConflict([...byDoc.values()]))
+      .filter(([field, byDoc]) => !isDescriptiveField(field) && hasConflict([...byDoc.values()]))
       .map(([field, byDoc]) => ({
         field,
         description: [...byDoc]

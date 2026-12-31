@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { compareFields } from "../src/ai/compareFields.js";
-import { canonicalField, sameValue } from "../src/ai/normalize.js";
+import { canonicalField, isDescriptiveField, sameValue } from "../src/ai/normalize.js";
 import { findText, verifyFact } from "../src/ai/verify.js";
 
 test.each([
@@ -88,6 +88,47 @@ test("comparator flags fields only when two documents share no value", () => {
       evidence: [{ docId: "b" }, { docId: "c" }],
     },
   ]);
+});
+
+test.each([
+  "Document Type", "document_type", "documentType", "DOC-TYPE", "Type of document",
+  "Type of the Document", "Document Title", "form name", "Title",
+])("descriptive field: %s", (field) => expect(isDescriptiveField(field)).toBe(true));
+
+test.each([
+  "Document Number", "document date", "account type", "licence type", "Job Title", "business name",
+  "name", "loan type",
+])("content field: %s", (field) => expect(isDescriptiveField(field)).toBe(false));
+
+test("comparator does not report document type, but still reports real differences", () => {
+  const { table, mismatches } = compareFields([
+    {
+      docId: "a",
+      name: "a.txt",
+      facts: [
+        fact("Document Type", "LOAN APPLICATION"),
+        fact("Document Number", "A-1"),
+        fact("Account Type", "Savings"),
+        fact("Annual Revenue", "Rs 50 lakh"),
+        fact("Application Date", "05 October 2026"),
+        fact("Name", "Rahul Mehta"),
+      ],
+    },
+    {
+      docId: "b",
+      name: "b.txt",
+      facts: [
+        fact("document_type", "TRADE LICENCE"),
+        fact("document number", "A-2"),
+        fact("account type", "Current"),
+        fact("annual revenue", "Rs 50,00,000"),
+        fact("application date", "2026-10-05"),
+        fact("name", "RAHUL MEHTA"),
+      ],
+    },
+  ]);
+  expect(mismatches.map((m) => m.field)).toEqual(["document number", "account type"]);
+  expect(table.map((row) => row.field)).toContain("document type"); // still shown for reference
 });
 
 test("comparator ignores unverified facts", () => {
