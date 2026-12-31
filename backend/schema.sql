@@ -2,8 +2,8 @@ CREATE TABLE IF NOT EXISTS documents (
   id            TEXT PRIMARY KEY,  -- random UUID; the upload is stored as <id>.<type>
   original_name TEXT NOT NULL,
   type          TEXT NOT NULL CHECK (type IN ('pdf', 'txt', 'csv')),
-  status        TEXT NOT NULL CHECK (status IN ('ready', 'error')),
-  error         TEXT,              -- why text extraction failed, when status = 'error'
+  status        TEXT NOT NULL CHECK (status IN ('ready', 'failed')),
+  error         TEXT,              -- why parsing failed, when status = 'failed'
   text          TEXT,              -- extracted text, when status = 'ready'
   created_at    TEXT NOT NULL      -- ISO 8601, UTC
 );

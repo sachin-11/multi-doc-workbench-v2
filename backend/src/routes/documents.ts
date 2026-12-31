@@ -3,8 +3,8 @@ import path from "node:path";
 import { Router } from "express";
 import type { DocumentRow, Store } from "../db.js";
 import { HttpError } from "../errors.js";
-import { ExtractionError, extractText } from "../extractText.js";
 import { detectType } from "../fileTypes.js";
+import { parseDocument } from "../pipeline/index.js";
 import { createUpload } from "../upload.js";
 
 export function documentsRouter(store: Store, uploadDir: string): Router {
@@ -36,20 +36,15 @@ export function documentsRouter(store: Store, uploadDir: string): Router {
   return router;
 }
 
-/** A file whose text can't be read is still recorded, with status "error". */
+/** A file that can't be parsed is still recorded, with status "failed". */
 async function toRow(file: Express.Multer.File): Promise<DocumentRow> {
   const type = detectType(file.originalname, file.mimetype);
   if (!type) throw new Error("File passed the upload filter with an unknown type");
-  const row = {
+  return {
     id: path.parse(file.filename).name,
     original_name: file.originalname,
     type,
     created_at: new Date().toISOString(),
+    ...(await parseDocument(file.path, type)),
   };
-  try {
-    return { ...row, status: "ready", error: null, text: await extractText(file.path, type) };
-  } catch (err) {
-    if (!(err instanceof ExtractionError)) throw err;
-    return { ...row, status: "error", error: err.message, text: null };
-  }
 }

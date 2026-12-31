@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Store } from "../db.js";
 import { HttpError } from "../errors.js";
 import type { LlmProvider } from "../llm/index.js";
+import { chunkText } from "../pipeline/chunk.js";
 
 // Bounds the cost of one request (roughly 200k tokens). Longer input is rejected, never truncated.
 const MAX_TOTAL_CHARS = 600_000;
@@ -44,7 +45,10 @@ export function analyzeRouter(store: Store, llm: LlmProvider): Router {
       );
     }
 
-    const output = await llm.analyze({ instruction, documents });
+    const output = await llm.analyze({
+      instruction,
+      documents: documents.map(({ id, name, text }) => ({ id, name, chunks: chunkText(id, text) })),
+    });
     const result = { documentIds, provider: llm.name, ...output };
     const id = randomUUID();
     const created_at = new Date().toISOString();

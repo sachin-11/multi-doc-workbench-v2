@@ -9,7 +9,10 @@ export const mockProvider: LlmProvider = {
       .join(", ")}`,
     documents: documents.map((doc) => ({
       documentId: doc.id,
-      keyPoints: [`${doc.text.length} characters`, `Starts with: ${doc.text.slice(0, 80)}`],
+      keyPoints: [
+        `${doc.chunks.length} chunk(s)`,
+        `Starts with: ${doc.chunks[0]?.text.slice(0, 80) ?? ""}`,
+      ],
     })),
   }),
 };

@@ -8,7 +8,7 @@ export interface DocumentRow {
   id: string;
   original_name: string;
   type: DocumentType;
-  status: "ready" | "error";
+  status: "ready" | "failed";
   error: string | null;
   text: string | null;
   created_at: string;

@@ -7,6 +7,7 @@ import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { openStore, type Store } from "../src/db.js";
 import { mockProvider } from "../src/llm/mock.js";
+import { makePdf } from "./makePdf.js";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -50,27 +51,6 @@ function analyze(body: unknown) {
     headers: { "content-type": "application/json" },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
-}
-
-function makePdf(text: string): string {
-  const stream = `BT /F1 24 Tf 72 700 Td (${text}) Tj ET`;
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-  ];
-  let pdf = "%PDF-1.4\n";
-  const offsets = objects.map((body, i) => {
-    const offset = pdf.length;
-    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
-    return offset;
-  });
-  const xref = pdf.length;
-  pdf += `xref\n0 6\n0000000000 65535 f \n`;
-  for (const offset of offsets) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
-  return `${pdf}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
 }
 
 test("uploads, lists and analyzes pdf, txt and csv", async () => {
@@ -133,7 +113,7 @@ test("rejects an upload without files", async () => {
   expect((await upload()).status).toBe(400);
 });
 
-test("records unreadable files as errors and refuses to analyze them", async () => {
+test("records unreadable files as failed and refuses to analyze them", async () => {
   const res = await upload(
     ["fake.pdf", "application/pdf", "not a pdf"],
     ["corrupt.pdf", "application/pdf", "%PDF-1.4 garbage"],
@@ -142,12 +122,18 @@ test("records unreadable files as errors and refuses to analyze them", async () 
   );
   expect(res.status).toBe(201);
   for (const doc of res.body.documents) {
-    expect(doc.status).toBe("error");
+    expect(doc.status).toBe("failed");
     expect(doc.error).toBeTruthy();
   }
   const analyzed = await analyze({ documentIds: res.body.ids, instruction: "x" });
   expect(analyzed.status).toBe(422);
   expect(analyzed.body.error.details).toEqual(res.body.ids);
+});
+
+test("splits long documents into chunks for analysis", async () => {
+  const { body } = await upload(["long.txt", "text/plain", "x".repeat(45_000)]);
+  const res = await analyze({ documentIds: body.ids, instruction: "x" });
+  expect(res.body.result.documents[0].keyPoints[0]).toBe("3 chunk(s)");
 });
 
 test("validates the analyze body", async () => {

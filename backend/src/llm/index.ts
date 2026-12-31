@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Config } from "../config.js";
+import type { Chunk } from "../pipeline/chunk.js";
 import { createAnthropicProvider } from "./anthropic.js";
 import { mockProvider } from "./mock.js";
 
@@ -14,7 +15,7 @@ export type AnalysisOutput = z.infer<typeof analysisSchema>;
 
 export interface AnalysisInput {
   instruction: string;
-  documents: { id: string; name: string; text: string }[];
+  documents: { id: string; name: string; chunks: Chunk[] }[];
 }
 
 export interface LlmProvider {
