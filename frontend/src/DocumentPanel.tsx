@@ -1,0 +1,90 @@
+import { useState } from "react";
+import type { DocumentSummary } from "./api";
+import type { RejectedFile } from "./files";
+
+interface Props {
+  documents: DocumentSummary[];
+  selected: ReadonlySet<string>;
+  rejected: RejectedFile[];
+  uploading: string[];
+  error: string;
+  onFiles: (files: File[]) => void;
+  onToggle: (id: string) => void;
+}
+
+export function DocumentPanel(props: Props) {
+  const { documents, selected, rejected, uploading, error, onFiles, onToggle } = props;
+  const [dragging, setDragging] = useState(false);
+  const busy = uploading.length > 0;
+
+  return (
+    <section aria-labelledby="documents-heading">
+      <h2 id="documents-heading">Documents</h2>
+      <label
+        className={`dropzone${dragging ? " dragging" : ""}`}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          if (!busy) onFiles([...event.dataTransfer.files]);
+        }}
+      >
+        <input
+          type="file"
+          multiple
+          accept=".pdf,.txt,.csv"
+          disabled={busy}
+          onChange={(event) => {
+            onFiles([...(event.target.files ?? [])]);
+            event.target.value = ""; // lets the same file be picked again
+          }}
+        />
+        <strong>Choose files or drop them here</strong>
+        <span>PDF, TXT or CSV. Up to 5 files, 5 MB each.</span>
+      </label>
+
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <ul className="documents" aria-live="polite">
+        {uploading.map((name, i) => (
+          <li key={`uploading-${i}`}>
+            <span className="name">{name}</span>
+            <span className="status">Uploading…</span>
+          </li>
+        ))}
+        {rejected.map((file, i) => (
+          <li key={`rejected-${i}`}>
+            <span className="name">{file.name}</span>
+            <span className="status failed">Not uploaded</span>
+            <span className="reason">{file.error}</span>
+          </li>
+        ))}
+        {documents.map((doc) => (
+          <li key={doc.id}>
+            <label className="name">
+              <input
+                type="checkbox"
+                checked={selected.has(doc.id)}
+                disabled={doc.status !== "ready"}
+                onChange={() => onToggle(doc.id)}
+              />
+              {doc.original_name}
+            </label>
+            <span className={`status ${doc.status}`}>
+              {doc.status === "ready" ? "Ready" : "Failed"}
+            </span>
+            {doc.error && <span className="reason">{doc.error}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
