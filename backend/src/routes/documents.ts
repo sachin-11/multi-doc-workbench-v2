@@ -33,6 +33,12 @@ export function documentsRouter(store: Store, uploadDir: string): Router {
     res.json({ documents: store.listDocuments() });
   });
 
+  router.get("/:id", (req, res) => {
+    const document = store.getDocument(req.params.id);
+    if (!document) throw new HttpError(404, "document_not_found", "Document does not exist");
+    res.json({ document });
+  });
+
   return router;
 }
 

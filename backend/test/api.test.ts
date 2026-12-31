@@ -73,6 +73,10 @@ test("uploads, lists and analyzes pdf, txt and csv", async () => {
   expect(listed.body.documents.map((d: any) => d.original_name)).toContain("रिपोर्ट.txt");
   expect(listed.body.documents[0]).not.toHaveProperty("text");
 
+  const one = await call(`/api/documents/${ids[1]}`);
+  expect(one.body.document).toMatchObject({ id: ids[1], text: "namaste" });
+  expect((await call("/api/documents/unknown")).status).toBe(404);
+
   const analyzed = await analyze({ documentIds: ids, instruction: "summarize" });
   expect(analyzed.status).toBe(201);
   expect(analyzed.body.result.documentIds).toEqual(ids);

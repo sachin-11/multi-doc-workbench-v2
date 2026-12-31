@@ -1,6 +1,21 @@
-import type { Analysis, DocumentSummary } from "./api";
+import type { Analysis, AnalysisResult, DocumentSummary, Evidence } from "./api";
 
 export const KIND_LABELS = { fact: "Extracted fact", interpretation: "AI interpretation" } as const;
+
+/** Facts whose quote or value could not be found in the document. */
+export function unverifiedFacts(result: AnalysisResult): (Evidence & { field: string })[] {
+  return result.extractions.flatMap(({ docId, facts }) =>
+    facts.filter((fact) => !fact.verified).map((fact) => ({ ...fact, docId })),
+  );
+}
+
+export function formatMetrics({ metrics, provider }: AnalysisResult): string {
+  const seconds = `${(metrics.durationMs / 1000).toFixed(1)} s`;
+  if (provider === "mock") return `${seconds}, no tokens used`;
+  const count = (n: number) => n.toLocaleString("en-US");
+  const { inputTokens, outputTokens, costUsd } = metrics;
+  return `${count(inputTokens)} input + ${count(outputTokens)} output tokens, ${seconds}, about $${costUsd.toFixed(3)}`;
+}
 
 /** Maps document ids to names, numbering repeats so that columns stay distinguishable. */
 export function documentNames(ids: string[], documents: DocumentSummary[]): Map<string, string> {
@@ -29,6 +44,7 @@ export function toMarkdown({ instruction, result }: Analysis, names: Map<string,
   const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
   const list = (items: string[]) => (items.length > 0 ? items.join("\n") : "None found.");
   const ids = result.documentIds;
+  const unverified = unverifiedFacts(result);
 
   const table =
     result.comparisonTable.length === 0
@@ -57,6 +73,15 @@ export function toMarkdown({ instruction, result }: Analysis, names: Map<string,
     ),
     "## Missing information",
     list(result.missingInformation.map((m) => `- **${inline(m.field)}**: not in ${name(m.docId)}`)),
+    ...(unverified.length > 0
+      ? [
+          "## Unverified (not used in the comparison)",
+          list(
+            unverified.map((f) => `- **${inline(f.field)}**: ${inline(f.value)} (${name(f.docId)})`),
+          ),
+        ]
+      : []),
+    `_${formatMetrics(result)}_`,
   ].join("\n\n") + "\n";
 }
 

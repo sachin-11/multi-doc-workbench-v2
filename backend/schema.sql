@@ -13,6 +13,6 @@ CREATE INDEX IF NOT EXISTS idx_documents_created_at ON documents (created_at);
 CREATE TABLE IF NOT EXISTS analyses (
   id          TEXT PRIMARY KEY,
   instruction TEXT NOT NULL,
-  result_json TEXT NOT NULL,       -- { documentIds, provider, summary, comparisonTable, discrepancies, missingInformation, extractions }
+  result_json TEXT NOT NULL,       -- { documentIds, provider } plus AnalysisResult from src/ai/analyzeDocuments.ts
   created_at  TEXT NOT NULL
 );

@@ -130,7 +130,7 @@ export function App() {
 
       <div aria-live="polite">
         {analyzing && (
-          <p className="notice">Reading each document, then comparing. This can take a minute.</p>
+          <p className="notice">Reading each document, checking quotes, then comparing. This can take a minute.</p>
         )}
         {analysisError && <p className="notice error">{analysisError}</p>}
       </div>

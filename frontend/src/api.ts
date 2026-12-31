@@ -8,6 +8,14 @@ export interface DocumentSummary {
   created_at: string;
 }
 
+/** A stated value and where its quote is in the document's text (null when not found). */
+export interface Evidence {
+  docId: string;
+  value: string;
+  quote: string;
+  position: { start: number; end: number } | null;
+}
+
 export interface AnalysisResult {
   documentIds: string[];
   provider: string;
@@ -18,8 +26,14 @@ export interface AnalysisResult {
     description: string;
     sources: string[];
     kind: "fact" | "interpretation";
+    evidence: Evidence[];
   }[];
   missingInformation: { field: string; docId: string }[];
+  extractions: {
+    docId: string;
+    facts: (Omit<Evidence, "docId"> & { field: string; verified: boolean })[];
+  }[];
+  metrics: { inputTokens: number; outputTokens: number; costUsd: number; durationMs: number };
 }
 
 export interface Analysis {
@@ -30,6 +44,11 @@ export interface Analysis {
 
 export async function listDocuments(): Promise<DocumentSummary[]> {
   return (await request<{ documents: DocumentSummary[] }>("/api/documents")).documents;
+}
+
+export async function getDocumentText(id: string): Promise<string> {
+  const { document } = await request<{ document: { text: string | null } }>(`/api/documents/${id}`);
+  return document.text ?? "";
 }
 
 export async function uploadDocuments(files: File[]): Promise<DocumentSummary[]> {

@@ -1,54 +1,125 @@
 import { z } from "zod";
 import { HttpError } from "../errors.js";
-import { InvalidOutputError, type ExtractInput, type LlmClient } from "./llmClient.js";
-import { comparisonSchema, extractionSchema, type Comparison, type Extraction } from "./schemas.js";
+import {
+  compareFields,
+  toEvidence,
+  type CheckedDocument,
+  type ComparisonRow,
+  type Mismatch,
+} from "./compareFields.js";
+import type { ExtractInput, LlmClient, LlmReply, Usage } from "./llmClient.js";
+import { extractionSchema, reviewSchema } from "./schemas.js";
+import { verifyFact } from "./verify.js";
 
-export interface AnalysisResult extends Comparison {
-  /** Pass 1 output: the facts, with quotes, that the comparison is based on. */
-  extractions: Extraction[];
+export interface AnalysisResult {
+  summary: string;
+  comparisonTable: ComparisonRow[];
+  /** kind "fact" comes from the comparator in code, "interpretation" from the LLM. */
+  discrepancies: (Mismatch & { kind: "fact" | "interpretation" })[];
+  missingInformation: { field: string; docId: string; kind: "interpretation" }[];
+  /** Every extracted fact, including the unverified ones that were left out of the comparison. */
+  extractions: CheckedDocument[];
+  metrics: Usage & { durationMs: number };
 }
 
-/** Pass 1 extracts facts from each document on its own; pass 2 compares only those facts. */
+/**
+ * Pass 1 extracts facts from each document on its own. Code then verifies the quotes and compares
+ * the values. Pass 2 sees only verified facts, and can add interpretation but not change findings.
+ */
 export async function analyzeDocuments(
   llm: LlmClient,
   instruction: string,
   documents: ExtractInput["document"][],
 ): Promise<AnalysisResult> {
+  const startedAt = performance.now();
+  const usage: Usage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+
   const extractions = await Promise.all(
-    documents.map((document) =>
-      withRetry(
+    documents.map(async (document): Promise<CheckedDocument> => {
+      const { docId, facts } = await withRetry(
         `extracting facts from "${document.name}"`,
         extractionSchema(z.literal(document.id)),
+        usage,
         (previousError) => llm.extractFacts({ instruction, document }, previousError),
-      ),
-    ),
+      );
+      const text = document.chunks.map((chunk) => chunk.text).join("");
+      return { docId, name: document.name, facts: facts.map((fact) => verifyFact(fact, text)) };
+    }),
   );
 
-  const comparison = await withRetry(
-    "comparing the documents",
-    comparisonSchema(z.enum(documents.map(({ id }) => id))),
+  const { table, mismatches } = compareFields(extractions);
+
+  const verified = extractions.flatMap(({ docId, facts }, d) =>
+    facts
+      .filter((fact) => fact.verified)
+      .map((fact, f) => ({ id: `d${d + 1}f${f + 1}`, docId, fact })),
+  );
+  const review = await withRetry(
+    "reviewing the facts",
+    reviewSchema(
+      z.enum(documents.map(({ id }) => id)),
+      z.enum(verified.map(({ id }) => id)),
+    ),
+    usage,
     (previousError) =>
-      llm.compareFacts(
+      llm.reviewFacts(
         {
           instruction,
-          documents: documents.map(({ name }, i) => ({ name, ...extractions[i]! })),
+          documents: extractions.map(({ docId, name }) => ({
+            docId,
+            name,
+            facts: verified
+              .filter((v) => v.docId === docId)
+              .map(({ id, fact: { field, value, quote } }) => ({ id, field, value, quote })),
+          })),
+          mismatches: mismatches.map(({ field, description }) => ({ field, description })),
         },
         previousError,
       ),
   );
-  return { ...comparison, extractions };
+
+  return {
+    summary: review.summary,
+    comparisonTable: table,
+    discrepancies: [
+      ...mismatches.map((mismatch) => ({ ...mismatch, kind: "fact" as const })),
+      ...review.interpretations.map(({ field, description, sources, factIds }) => ({
+        field,
+        description,
+        sources,
+        evidence: verified
+          .filter(({ id }) => factIds.includes(id))
+          .map(({ docId, fact }) => toEvidence(docId, fact)),
+        kind: "interpretation" as const,
+      })),
+    ],
+    missingInformation: review.missingInformation.map((item) => ({
+      ...item,
+      kind: "interpretation" as const,
+    })),
+    extractions,
+    metrics: { ...usage, durationMs: Math.round(performance.now() - startedAt) },
+  };
 }
 
 /** Validates the reply; on failure retries once with the error message, then gives up. */
 async function withRetry<T>(
   step: string,
   schema: z.ZodType<T>,
-  call: (previousError?: string) => Promise<string>,
+  usage: Usage,
+  call: (previousError?: string) => Promise<LlmReply>,
 ): Promise<T> {
-  const first = await attempt(schema, call);
+  const attempt = async (previousError?: string) => {
+    const reply = await call(previousError);
+    usage.inputTokens += reply.usage.inputTokens;
+    usage.outputTokens += reply.usage.outputTokens;
+    usage.costUsd += reply.usage.costUsd;
+    return validate(schema, reply);
+  };
+  const first = await attempt();
   if (first.ok) return first.data;
   console.warn(`Invalid LLM output while ${step}, retrying: ${first.error}`);
-  const second = await attempt(schema, () => call(first.error));
+  const second = await attempt(first.error);
   if (second.ok) return second.data;
   throw new HttpError(
     502,
@@ -58,18 +129,19 @@ async function withRetry<T>(
   );
 }
 
-type Attempt<T> = { ok: true; data: T } | { ok: false; error: string };
+type Validated<T> = { ok: true; data: T } | { ok: false; error: string };
 
-async function attempt<T>(schema: z.ZodType<T>, call: () => Promise<string>): Promise<Attempt<T>> {
+function validate<T>(schema: z.ZodType<T>, reply: LlmReply): Validated<T> {
+  if (reply.problem) return { ok: false, error: reply.problem };
+  let json: unknown;
   try {
-    const parsed = schema.safeParse(JSON.parse(await call()));
-    return parsed.success
-      ? { ok: true, data: parsed.data }
-      : { ok: false, error: z.prettifyError(parsed.error) };
-  } catch (err) {
-    // V8's message quotes the reply, which can contain document text, and this error gets logged.
-    if (err instanceof SyntaxError) return { ok: false, error: "Not valid JSON" };
-    if (err instanceof InvalidOutputError) return { ok: false, error: err.message };
-    throw err; // network, auth, rate limit, refusal: a corrective retry would not help
+    json = JSON.parse(reply.text);
+  } catch {
+    // The parser's message quotes the reply, which can contain document text, and this gets logged.
+    return { ok: false, error: "Not valid JSON" };
   }
+  const parsed = schema.safeParse(json);
+  return parsed.success
+    ? { ok: true, data: parsed.data }
+    : { ok: false, error: z.prettifyError(parsed.error) };
 }

@@ -17,13 +17,23 @@ const analysis: Analysis = {
   instruction: "compare",
   result: {
     documentIds: ["a", "b"],
-    provider: "mock",
+    provider: "anthropic",
     summary: "They differ.",
     comparisonTable: [{ field: "price", values: [{ docId: "b", value: "5 | 6\nUSD" }] }],
     discrepancies: [
-      { field: "price", description: "Differs", sources: ["a", "b"], kind: "interpretation" },
+      { field: "price", description: "Differs", sources: ["a", "b"], kind: "interpretation", evidence: [] },
     ],
     missingInformation: [{ field: "price", docId: "a" }],
+    extractions: [
+      {
+        docId: "b",
+        facts: [
+          { field: "price", value: "5", quote: "5", verified: true, position: { start: 0, end: 1 } },
+          { field: "tax", value: "9", quote: "tax 9", verified: false, position: null },
+        ],
+      },
+    ],
+    metrics: { inputTokens: 1234, outputTokens: 56, costUsd: 0.00606, durationMs: 2340 },
   },
 };
 
@@ -32,6 +42,8 @@ test("renders the result as Markdown with one column per document", () => {
   expect(md).toContain("| Field | one.txt | two.txt |\n| --- | --- | --- |\n| price | — | 5 \\| 6 USD |");
   expect(md).toContain("- **price** (AI interpretation): Differs _Sources: one.txt, two.txt_");
   expect(md).toContain("- **price**: not in one.txt");
+  expect(md).toContain("## Unverified (not used in the comparison)\n\n- **tax**: 9 (two.txt)");
+  expect(md).toContain("_1,234 input + 56 output tokens, 2.3 s, about $0.006_");
 });
 
 test("numbers documents that share a name", () => {
