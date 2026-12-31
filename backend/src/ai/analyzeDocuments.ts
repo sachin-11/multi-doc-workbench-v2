@@ -67,7 +67,8 @@ async function attempt<T>(schema: z.ZodType<T>, call: () => Promise<string>): Pr
       ? { ok: true, data: parsed.data }
       : { ok: false, error: z.prettifyError(parsed.error) };
   } catch (err) {
-    if (err instanceof SyntaxError) return { ok: false, error: `Not valid JSON: ${err.message}` };
+    // V8's message quotes the reply, which can contain document text, and this error gets logged.
+    if (err instanceof SyntaxError) return { ok: false, error: "Not valid JSON" };
     if (err instanceof InvalidOutputError) return { ok: false, error: err.message };
     throw err; // network, auth, rate limit, refusal: a corrective retry would not help
   }

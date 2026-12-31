@@ -65,6 +65,13 @@ test.each<[string, () => Promise<string>, RegExp]>([
   expect(extract.mock.calls[1]![1]).toMatch(message);
 });
 
+test("never logs or returns the text of an invalid reply", async () => {
+  vi.spyOn(llm, "extractFacts").mockResolvedValue("PRIVATE TEXT");
+  const error = await analyzeDocuments(llm, "x", docs.slice(0, 1)).catch((err: unknown) => err);
+  expect(error).toMatchObject({ code: "llm_invalid_output", details: "Not valid JSON" });
+  expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain("PRIVATE");
+});
+
 test("the comparison schema rejects a source docId that was not uploaded", () => {
   const schema = comparisonSchema(z.enum(["a", "b"]));
   const withSources = (sources: string[]) => ({
